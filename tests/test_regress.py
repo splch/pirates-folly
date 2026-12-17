@@ -55,6 +55,7 @@ Covered fixes:
   R50 isle cells are always distinct (ComputeIsles dedup)
   R52 the wreck screen keeps its 90-frame count (UpdateSound kept b)
   R53 storm drift stays inside the world (no stranding off the west edge)
+  R54 the B-quit window ends when the sail screen is left (no one-press quit)
 
 Freebies:
   F1  B-at-sea quit requires a confirming second press
@@ -2304,6 +2305,46 @@ def r53_storm_drift_stays_in_world():
     pb.stop()
     print("R53 storm drift stays inside the world: OK")
 
+def r54_quit_window_ends_off_the_sea():
+    """The B-quit confirm window (wQuitCfm) only ticks down in UpdateSail,
+    and only EnterSail and the shore clear it. Pressing B at sea and then
+    entering a parley (or the chart, or a port) froze the window; back at
+    sea, ONE B press quit to the seed screen unsaved."""
+    pb = _sail_into_marked_cell(_MERCH)
+    mem = pb.memory
+    assert mem[syms["wMerchActive"]] == 1, "merchant never spawned"
+    press3(pb, "b")                      # arm the window at sea
+    for _ in range(5):
+        pb.tick()
+    assert mem[syms["wQuitCfm"]] > 0, "confirm window not armed"
+    _hail_merchant(pb, mem)
+    set16(mem, "wGold", 0)
+    press3(pb, "a")                      # buy: lacks gold, result screen
+    for _ in range(10):
+        pb.tick()
+    press3(pb, "a")                      # leave the result screen
+    assert wait_state(pb, 2), "never back to sailing"
+    assert mem[syms["wQuitCfm"]] == 0, \
+        f"parley kept the quit window: {mem[syms['wQuitCfm']]}"
+    press3(pb, "b")
+    for _ in range(30):
+        pb.tick()
+    assert mem[syms["wState"]] == 2, "one B after the parley quit the game"
+    for _ in range(200):                  # let that fresh window expire
+        pb.tick()
+    press3(pb, "b")                       # arm again, then open the chart
+    for _ in range(5):
+        pb.tick()
+    press3(pb, "start")
+    for _ in range(10):
+        pb.tick()
+    assert mem[syms["wState"]] != 2, "chart did not open"
+    press3(pb, "a")                       # back to sailing
+    assert wait_state(pb, 2), "chart never returned"
+    assert mem[syms["wQuitCfm"]] == 0, "chart kept the quit window"
+    pb.stop()
+    print("R54 the quit window ends when the sail screen is left: OK")
+
 if __name__ == "__main__":
     for fn in (r1_drag_symmetry, r2_r3_storm_collision_and_clear, r4_southern_sea,
                r5_diagonal_blit, r6_spawn_in_ocean, r7_los_despawn,
@@ -2334,6 +2375,7 @@ if __name__ == "__main__":
                r50_isle_cells_distinct,
                r52_wreck_wait_keeps_its_count,
                r53_storm_drift_stays_in_world,
+               r54_quit_window_ends_off_the_sea,
                f1_quit_confirm,
                f2_storm_drift_range, f3_hud_stats_line):
         fn()

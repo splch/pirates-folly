@@ -98,6 +98,11 @@ EnterSail::
 
 ; Rebuild the sailing screen (used by chart exit). LCD on.
 SailRedraw::
+    ; every way back to the sea from another screen comes through here: a
+    ; B-quit window armed before that screen must not survive it (it only
+    ; ticks in UpdateSail, so it would wait frozen for one more B press)
+    xor a
+    ld [wQuitCfm], a
     call LcdOff
     call SailRedrawBody
     ret
