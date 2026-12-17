@@ -54,6 +54,7 @@ Covered fixes:
   R49 the frame budget holds under worst-case load
   R50 isle cells are always distinct (ComputeIsles dedup)
   R52 the wreck screen keeps its 90-frame count (UpdateSound kept b)
+  R53 storm drift stays inside the world (no stranding off the west edge)
 
 Freebies:
   F1  B-at-sea quit requires a confirming second press
@@ -2239,6 +2240,70 @@ def r52_wreck_wait_keeps_its_count():
     pb.stop()
     print("R52 wreck screen keeps its 90-frame count: OK")
 
+# ----------------- R53: storm drift stays inside the world
+
+def r53_storm_drift_stays_in_world():
+    """StormTick added the drift to wPosX/Y without the world clamp that
+    the thrust goes through. A west storm at the west edge left the ship at
+    a wrapped-negative x (HUD tile $1FF); after the storm, the next clamp to
+    x = 0 met coast there, and the collision revert put the off-map x back,
+    every frame: no input moved the ship again."""
+    pb = boot()
+    mem = pb.memory
+    new_game(pb)
+    s16 = seed16(mem)
+    # open water on the west edge, with coast on the edge further south
+    row = None
+    for y in range(8, 250):
+        if all(tile(x, y, s16) < 3 for x in range(0, 3)) and \
+           any(tile(0, y + d, s16) >= 3 for d in range(2, 20)):
+            row = y
+            break
+    assert row is not None, "no west-edge water row found"
+    for _ in range(4):
+        assert teleport(pb, 1, row), "teleport to the west edge failed"
+        if mem[syms["wState"]] == 2:
+            break
+        press(pb, "b")                   # a hail slipped in: rob, then leave
+        press(pb, "a")
+    assert mem[syms["wState"]] == 2, "could not settle at sea"
+    set16(mem, "wPosX", 1 << 4)          # px 1: one drift step from x < 0
+    set16(mem, "wStormT", 240)
+    mem[syms["wStormDX"]] = (-26) & 0xFF  # blow west, off the map
+    mem[syms["wStormDY"]] = 0
+    pb.button_press("down")              # drift along the edge into the coast
+    sailed = 0
+    for _ in range(900):
+        if sailed >= 300:
+            break
+        mem[syms["wMerchActive"]] = 0    # new cells roll encounters: no hail,
+        mem[syms["wEnemyActive"]] = 0    # no pirate, and the same west wind
+        if w16(mem, "wStormT"):
+            mem[syms["wStormDX"]] = (-26) & 0xFF
+            mem[syms["wStormDY"]] = 0
+        pb.tick()
+        if mem[syms["wState"]] == 8:     # a hail slipped in: rob, then leave
+            press(pb, "b")
+            press(pb, "a")
+            continue
+        sailed += 1
+        hi = mem[syms["wPosX"] + 1]
+        assert hi < 0xF0, f"storm drift wrapped x negative: {w16(mem, 'wPosX'):04X}"
+    assert sailed >= 300, "kept being hailed"
+    pb.button_release("down")
+    set16(mem, "wStormT", 0)             # a new cell may have rolled another
+    x0 = w16(mem, "wPosX")
+    pb.button_press("right")
+    for _ in range(120):
+        mem[syms["wMerchActive"]] = 0
+        mem[syms["wEnemyActive"]] = 0
+        pb.tick()
+    pb.button_release("right")
+    assert w16(mem, "wPosX") > x0 + (8 << 4), \
+        f"ship stuck at the west edge: x {x0:04X} -> {w16(mem, 'wPosX'):04X}"
+    pb.stop()
+    print("R53 storm drift stays inside the world: OK")
+
 if __name__ == "__main__":
     for fn in (r1_drag_symmetry, r2_r3_storm_collision_and_clear, r4_southern_sea,
                r5_diagonal_blit, r6_spawn_in_ocean, r7_los_despawn,
@@ -2268,6 +2333,7 @@ if __name__ == "__main__":
                r49_frame_budget_under_load,
                r50_isle_cells_distinct,
                r52_wreck_wait_keeps_its_count,
+               r53_storm_drift_stays_in_world,
                f1_quit_confirm,
                f2_storm_drift_range, f3_hud_stats_line):
         fn()
