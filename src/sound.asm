@@ -138,6 +138,11 @@ SetSong::
 
 ; Called once per frame from MainLoop.
 UpdateSound::
+    push bc                        ; MusTick uses b and c as scratch, and
+    call .tick                     ; callers keep their own values in b:
+    pop bc                         ; Wreck.wait counts its 90 frames there
+    ret
+.tick
     ld a, [wMuted]
     and a
     ret nz
