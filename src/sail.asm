@@ -98,6 +98,11 @@ EnterSail::
 
 ; Rebuild the sailing screen (used by chart exit). LCD on.
 SailRedraw::
+    ; every way back to the sea from another screen comes through here: a
+    ; B-quit window armed before that screen must not survive it (it only
+    ; ticks in UpdateSail, so it would wait frozen for one more B press)
+    xor a
+    ld [wQuitCfm], a
     call LcdOff
     call SailRedrawBody
     ret
@@ -392,25 +397,36 @@ MACRO INTEGRATE_AXIS
     ld a, [\2+1]
     adc h
     ld [\2+1], a
-    ; clamp [0, \3 << 4]: hi >= $F0 = wrapped negative
+    CLAMP_POS \2, \3
+ENDM
+
+; Clamp a position (12.4 fixed point) to [0, \2 << 4]. Every move of the
+; ship goes through it, the storm drift too: a drift past x = 0 used to
+; leave the ship at a wrapped-negative x, and once the storm passed, the
+; next frame's clamp to 0 met a coast tile there and the collision revert
+; put it back off the map, every frame.
+; \1 = position var, \2 = max pixel (SHIP_MAX_X/Y). clobbers a
+MACRO CLAMP_POS
+    ld a, [\1+1]
+    ; hi >= $F0 = wrapped negative
     cp $F0
     jr nc, .zero\@
-    cp HIGH(\3 << 4)
+    cp HIGH(\2 << 4)
     jr c, .done\@
     jr nz, .clamp\@
-    ld a, [\2]
-    cp LOW(\3 << 4)
+    ld a, [\1]
+    cp LOW(\2 << 4)
     jr c, .done\@
 .clamp\@
-    ld a, LOW(\3 << 4)
-    ld [\2], a
-    ld a, HIGH(\3 << 4)
-    ld [\2+1], a
+    ld a, LOW(\2 << 4)
+    ld [\1], a
+    ld a, HIGH(\2 << 4)
+    ld [\1+1], a
     jr .done\@
 .zero\@
     xor a
-    ld [\2], a
-    ld [\2+1], a
+    ld [\1], a
+    ld [\1+1], a
 .done\@
 ENDM
 
@@ -492,6 +508,8 @@ UpdateSail::
     call StormTick                   ; storm drift is movement: it must run
                                      ; before the collision check below,
                                      ; else it drags the ship across land
+    CLAMP_POS wPosX, SHIP_MAX_X      ; ...and it stays inside the world
+    CLAMP_POS wPosY, SHIP_MAX_Y
     call ComputeShipPx
     call SailCollide
     call SailCamera
